@@ -35,4 +35,5 @@
     <string name="editor_lsp_disconnected">LSP disconnected · syntax highlighting available</string>
     <string name="editor_lsp_connecting">Starting language server…</string>
     <string name="editor_lsp_connected">LSP connected · %1$s</string>
+    <string name="editor_too_large">File exceeds the 4 MiB editor limit. Long-press it to open with another app.</string>
 </resources>

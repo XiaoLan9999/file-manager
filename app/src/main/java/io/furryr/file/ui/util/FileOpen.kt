@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import io.furryr.file.FileRepository
 import io.furryr.file.core.source.OpenMode
 import io.furryr.file.editor.EditorActivity
+import io.furryr.file.editor.EditorFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,10 @@ private val fileOpenScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
 fun openFile(context: Context, entry: FileEntry) {
     if (FileOpenHooks.archiveOpener?.invoke(context, entry) == true) return
+    if (entry.size > EditorFiles.MAX_BYTES) {
+        openFileWithSystem(context, entry)
+        return
+    }
     val type = mimeType(File(entry.name))
     if (isTextDocument(entry.name, type)) {
         EditorActivity.open(context, entry.path)
