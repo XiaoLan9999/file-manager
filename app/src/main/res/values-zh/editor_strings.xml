@@ -35,4 +35,5 @@
     <string name="editor_lsp_disconnected">LSP 未连接 · 可使用语法高亮</string>
     <string name="editor_lsp_connecting">正在启动语言服务器…</string>
     <string name="editor_lsp_connected">LSP 已连接 · %1$s</string>
+    <string name="editor_too_large">文件超过编辑器的 4 MiB 限制。可长按文件选择其他应用打开。</string>
 </resources>

@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -57,18 +58,26 @@ internal data class TextDocument(
     }
 }
 
+internal class DocumentTooLarge : IOException()
+
 internal object EditorFiles {
+    // Decoded text, the editable buffer and undo history all share the app heap.
+    const val MAX_BYTES = 4 * 1024 * 1024
+
     suspend fun read(path: String): ByteArray = withContext(Dispatchers.IO) {
         val resolved = FileRepository.resolve(path).getOrThrow()
         resolved.provider.open(resolved.innerPath, OpenMode.READ).getOrThrow().use { source ->
+            if (source.size > MAX_BYTES) throw DocumentTooLarge()
             val bytes = ByteArrayOutputStream()
-            var offset = 0L
             while (true) {
                 coroutineContext.ensureActive()
-                val chunk = source.readAt(offset, 64 * 1024)
+                // Providers may report unknown or stale sizes. Probe one byte past
+                // the limit so a complete file at exactly MAX_BYTES stays editable.
+                val remaining = MAX_BYTES - bytes.size()
+                val chunk = source.readAt(bytes.size().toLong(), minOf(64 * 1024, remaining + 1))
                 if (chunk.isEmpty()) break
+                if (chunk.size > remaining) throw DocumentTooLarge()
                 bytes.write(chunk)
-                offset += chunk.size
             }
             bytes.toByteArray()
         }

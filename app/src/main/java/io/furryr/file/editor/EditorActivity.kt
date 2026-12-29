@@ -156,7 +156,8 @@ class EditorActivity : ComponentActivity() {
 
         fun reportFailure(failure: Exception) {
             if (failure is CancellationException) throw failure
-            error = failure.localizedMessage ?: failure.javaClass.simpleName
+            error = if (failure is DocumentTooLarge) getString(R.string.editor_too_large)
+                else failure.localizedMessage ?: failure.javaClass.simpleName
         }
 
         fun requestExit() {
@@ -262,6 +263,10 @@ class EditorActivity : ComponentActivity() {
                     buffer.content = editor.text
                     editor.isEditable = true
                     updateState()
+                } catch (_: DocumentTooLarge) {
+                    Toast.makeText(this@EditorActivity, R.string.editor_too_large, Toast.LENGTH_LONG).show()
+                    finish()
+                    return@LaunchedEffect
                 } catch (failure: Exception) { reportFailure(failure) }
                 finally { loading = false }
             }
