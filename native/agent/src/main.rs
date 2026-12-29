@@ -184,10 +184,8 @@ async fn run() -> io::Result<()> {
     let mut input = String::new();
     let mut parser = Input::default();
     let mut history: Vec<Message> = Vec::new();
-    let mut transcript = vec![(
-        "agent".to_owned(),
-        "Ready. Type a message; /help shows shortcuts.".to_owned(),
-    )];
+    let mut transcript = Transcript::default();
+    transcript.push("agent", "Ready. Type a message; /help shows shortcuts.");
     let mut pending: Option<Reply> = None;
     let mut submitted = String::new();
     let mut started = Instant::now();
@@ -195,11 +193,12 @@ async fn run() -> io::Result<()> {
         "Enter send | Ctrl+C cancel/exit | Ctrl+Q exit | PageUp/PageDown scroll".to_owned();
     let mut scroll = 0usize;
     let mut ticker = tokio::time::interval(Duration::from_millis(250));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         render(
             &terminal,
             &config.model,
-            &transcript,
+            &mut transcript,
             &input,
             &notice,
             scroll,
@@ -219,11 +218,11 @@ async fn run() -> io::Result<()> {
                     Ok(answer) => {
                         history.push(Message { role: "user".to_owned(), content: mem::take(&mut submitted) });
                         history.push(Message { role: "assistant".to_owned(), content: answer.clone() });
-                        transcript.push(("assistant".to_owned(), answer));
+                        transcript.push("assistant", &answer);
                         notice = "Enter send | Ctrl+C exit | /clear clear conversation".to_owned();
                     }
                     Err(error) => {
-                        transcript.push(("error".to_owned(), error));
+                        transcript.push("error", &error);
                         if input.is_empty() { input = mem::take(&mut submitted); }
                         notice = "Request failed; edit your message and press Enter to retry.".to_owned();
                     }
@@ -239,7 +238,7 @@ async fn run() -> io::Result<()> {
                         Some(Key::Cancel) => {
                             if pending.take().is_some() {
                                 if input.is_empty() { input = mem::take(&mut submitted); }
-                                transcript.push(("agent".to_owned(), "Request cancelled.".to_owned()));
+                                transcript.push("agent", "Request cancelled.");
                                 notice = "Request cancelled. Enter retries; Ctrl+C exits.".to_owned();
                             } else { return Ok(()); }
                         }
@@ -269,14 +268,14 @@ async fn run() -> io::Result<()> {
                                     continue;
                                 }
                                 "/help" => {
-                                    transcript.push(("agent".to_owned(), HELP.to_owned()));
+                                    transcript.push("agent", HELP);
                                     input.clear(); scroll = 0;
                                     continue;
                                 }
                                 _ => {}
                             }
                             submitted = mem::take(&mut input);
-                            transcript.push(("you".to_owned(), submitted.clone()));
+                            transcript.push("you", &submitted);
                             let mut messages = history.clone();
                             messages.push(Message { role: "user".to_owned(), content: submitted.clone() });
                             pending = Some(Box::pin(complete(client.clone(), url.clone(), config.api_key.clone(),
@@ -474,10 +473,44 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
+// Messages are append-only between clears. Timer ticks, typing and scrolling
+// reuse the same rows; only a width change needs to reflow the history.
+#[derive(Default)]
+struct Transcript {
+    messages: Vec<String>,
+    width: usize,
+    wrapped: usize,
+    rows: Vec<String>,
+}
+
+impl Transcript {
+    fn push(&mut self, role: &str, content: &str) {
+        self.messages.push(format!("{role}: {content}"));
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn rows(&mut self, width: usize) -> &[String] {
+        if self.width != width {
+            self.width = width;
+            self.rows.clear();
+            self.wrapped = 0;
+        }
+        for message in &self.messages[self.wrapped..] {
+            self.rows.extend(wrap(message, width));
+            self.rows.push(String::new());
+        }
+        self.wrapped = self.messages.len();
+        &self.rows
+    }
+}
+
 fn render(
     terminal: &Terminal,
     model: &str,
-    transcript: &[(String, String)],
+    transcript: &mut Transcript,
     input: &str,
     notice: &str,
     scroll: usize,
@@ -489,11 +522,7 @@ fn render(
     let prompt = wrap(&format!("> {input}"), width);
     let prompt_count = prompt.len().min(3).min(height.saturating_sub(3).max(1));
     let body_height = height.saturating_sub(prompt_count + 2);
-    let mut body = Vec::new();
-    for (role, content) in transcript {
-        body.extend(wrap(&format!("{role}: {content}"), width));
-        body.push(String::new());
-    }
+    let body = transcript.rows(width);
     let offset = scroll.min(body.len().saturating_sub(body_height));
     let end = body.len().saturating_sub(offset);
     let start = end.saturating_sub(body_height);
